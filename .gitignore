@@ -1,0 +1,22 @@
+# Environment
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# Project artifacts
+storage/
+reports/*.md
+reports/*.jsonl
+
+# IDE
+.idea/
+.vscode/
+.DS_Store
+
+# Pytest
+.pytest_cache/
