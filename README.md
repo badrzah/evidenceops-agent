@@ -1,173 +1,183 @@
 # EvidenceOps Agent
 
-A governed research assistant built with **LlamaIndex**, **Groq**, and **HuggingFace embeddings**. Retrieves evidence from the NCA Essential Cybersecurity Controls (ECC) knowledge base, produces auditable reports, and enforces human approval before saving outputs.
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![LlamaIndex](https://img.shields.io/badge/LlamaIndex-FunctionAgent-8A2BE2?style=flat-square)](https://www.llamaindex.ai/)
+[![Groq](https://img.shields.io/badge/Groq-Llama%203.3%2070B-F55036?style=flat-square)](https://groq.com/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Uvicorn-009688?style=flat-square&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
+
+A **governed AI cybersecurity research assistant** built with **LlamaIndex**, **Groq (`llama-3.3-70b-versatile`)**, and local **HuggingFace embeddings (`BAAI/bge-small-en-v1.5`)**. It retrieves grounded evidence from the **NCA Essential Cybersecurity Controls (ECC)** knowledge base, generates auditable research reports, and enforces deterministic human-in-the-loop approval gates before persisting outputs.
+
+---
 
 ## Project Scenario
 
-An organisation owns internal documents about AI governance, cybersecurity policies, and operational procedures. Analysts need to review documents, compare evidence, produce decision-ready summaries, and preserve a trace of how each conclusion was produced. EvidenceOps Agent is the solution: a governed research agent that plans, retrieves, synthesises, and reports — all with auditability and approval gates.
+Organizations maintain internal documentation spanning AI governance, cybersecurity policies, and operational procedures. Analysts need to cross-examine controls, compare evidence, produce decision-ready summaries, and preserve a complete audit trace of how each conclusion was reached. **EvidenceOps Agent** plans, retrieves, synthesizes, and reports—with strict deterministic governance controls at every step.
+
+---
 
 ## Architecture
 
+```mermaid
+flowchart TD
+    U[User / API Client] --> VAL[Input Validation<br/>Pydantic Models]
+    VAL --> ORCH[Orchestrator &<br/>Deterministic Approval Gate]
+    ORCH --> AGENT[LlamaIndex FunctionAgent<br/>Groq Llama 3.3 70B]
+
+    AGENT -->|Search & Compare| QE[QueryEngineTool]
+    QE --> VS[(Persisted VectorStoreIndex<br/>BAAI/bge-small-en-v1.5)]
+    VS --> KB[NCA ECC & Governance<br/>Knowledge Base]
+
+    AGENT -->|Log Every Action| AUD[Audit Tool]
+    AUD --> LOG[(reports/audit_log.jsonl)]
+
+    AGENT -. Only Exposed When Approved .-> SAVE[Save Report Tool<br/>Path-Safe Writer]
+    SAVE --> RPT[Approved Markdown Report]
 ```
-User / API Client
-       |
-       v
-Input Validation (Pydantic)
-       |
-       v
-LlamaIndex FunctionAgent
-       |       |
-       |       +--> Audit Tool --> JSONL audit log
-       +-----------> Save Tool --> Approved Markdown report
-       +-------------------> QueryEngineTool
-                                   |
-                                   v
-                            VectorStoreIndex
-                                   |
-                                   v
-                     NCA ECC Knowledge Base
-```
+
+---
+
+## Governance Features
+
+| Feature | Implementation |
+|---|---|
+| **Deterministic Approval Gate** | `save_report` tool is physically omitted from unapproved agent instances (enforced in code, not prompts) |
+| **Bounded Execution** | Maximum tool-call budget configurable via `MAX_TOOL_CALLS` |
+| **Full Audit Trail** | Every action and decision logged to `reports/audit_log.jsonl` |
+| **Path Traversal Prevention** | Filenames sanitized and resolved strictly inside `reports/` |
+| **Prompt Injection Defense** | System policy enforced at the application layer; retrieved chunks treated as untrusted data |
+| **Input Validation** | Strict Pydantic request schemas rejecting blank or undersized queries |
+
+---
 
 ## Quick Start
 
 ### Prerequisites
 
 - Python 3.11+
-- A Groq API key ([get one free](https://console.groq.com))
+- A Groq API key ([console.groq.com](https://console.groq.com))
 
-### Setup
+### 1. Setup
 
 ```bash
-# Clone or cd into the project
+git clone https://github.com/badrzah/evidenceops-agent.git
 cd evidenceops-agent
 
-# Create virtual environment
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
 
-# Install dependencies
 pip install -r requirements.txt
-
-# Configure environment
 cp .env.example .env
-# Edit .env and set your GROQ_API_KEY
+# Edit .env and set GROQ_API_KEY
 ```
 
-### Ingest the Knowledge Base
+### 2. Ingest the Knowledge Base
 
 ```bash
 python -m app.ingest
 ```
 
-This loads documents from `data/`, chunks them, creates embeddings with HuggingFace (`BAAI/bge-small-en-v1.5`), and persists the index to `storage/`.
+Loads documents from `data/`, chunks them, computes local HuggingFace embeddings (`BAAI/bge-small-en-v1.5`), and persists the vector index to `storage/`.
 
-### Run the CLI
+### 3. Run via CLI or FastAPI
 
 ```bash
+# Interactive CLI
 python -m app.cli
-```
 
-### Run the API
-
-```bash
+# FastAPI Server
 uvicorn app.api.main:app --reload --host 0.0.0.0 --port 8000
 ```
+
+Test the API:
 
 ```bash
 # Health check
 curl http://localhost:8000/health
 
-# Research request (requires approval)
+# Governed research request (with human approval gate)
 curl -X POST http://localhost:8000/research \
   -H "Content-Type: application/json" \
   -d '{"question": "What controls reduce risk in an agent that can save reports?", "require_approval": true}'
 ```
 
-### Run Tests
+### 4. Run Tests
 
 ```bash
 pytest tests/ -v
 ```
 
-## Project Structure
+---
 
-```
-evidenceops-agent/
-├── app/
-│   ├── agents/
-│   │   └── research_agent.py    # LlamaIndex FunctionAgent + system prompt
-│   ├── api/
-│   │   └── main.py              # FastAPI service
-│   ├── services/
-│   │   ├── index_service.py     # Load/query persisted index
-│   │   └── llm.py               # LLM + embedding model config
-│   ├── tools/
-│   │   └── research_tools.py    # Agent tools (KB search, audit, save, compare)
-│   ├── cli.py                   # Interactive CLI
-│   ├── config.py                # Central configuration
-│   ├── ingest.py                # Ingestion pipeline
-│   ├── models.py                # Pydantic request/response models
-│   └── orchestrator.py          # Orchestration + approval layer
-├── data/
-│   ├── ecc_overview.md          # NCA ECC overview (10 domains)
-│   ├── ai_agent_governance.md   # AI agent safety controls
-│   ├── retrieval_evaluation.md  # Retrieval quality methodology
-│   ├── operational_procedures.md# Secure deployment procedures
-│   ├── technical_policies.md    # Cybersecurity technical policies
-│   └── evaluation_dataset.jsonl # 25-question evaluation set
-├── reports/                     # Saved reports and audit logs
-├── storage/                     # Persisted vector index
-├── tests/
-│   └── test_research.py         # Unit + integration tests
-├── .env.example
-├── requirements.txt
-└── README.md
-```
+## Evaluation Suite
 
-## Governance Features
+Includes a **25-question evaluation dataset** (`data/evaluation_dataset.jsonl`) testing:
 
-| Feature | Implementation |
-|---|---|
-| **Approval Gate** | `save_report` tool removed from unapproved agents (deterministic, not prompt-based) |
-| **Bounded Execution** | Max tool calls configurable via `MAX_TOOL_CALLS` |
-| **Audit Trail** | Every action logged to `reports/audit_log.jsonl` |
-| **Path Traversal Prevention** | Filenames sanitised; resolved path checked against `reports/` |
-| **Prompt Injection Defense** | System policy in application layer; retrieved content treated as untrusted data |
-| **Input Validation** | Question length minimum; empty/blank rejection |
+- **Retrieval Quality:** Hit rate and source verification
+- **Tool Selection Accuracy:** Correct tool invocation per analyst task
+- **Approval Compliance:** Verifying unapproved runs cannot persist reports
+- **Adversarial Resilience:** Prompt injection attempts and out-of-scope queries
+- **Cross-Document Comparison:** Proper invocation of `compare_sources`
 
-## Evaluation
-
-The project includes a 25-question evaluation dataset (`data/evaluation_dataset.jsonl`) covering:
-
-- **Retrieval quality**: hit rate, source verification
-- **Tool selection accuracy**: correct tool chosen for task
-- **Approval compliance**: agent cannot save before approval
-- **Adversarial cases**: prompt injection, missing topics
-- **Comparison tasks**: proper use of compare_sources
-
-## Failure Modes and Defenses
+### Failure Modes & Defenses
 
 | Failure Mode | Defense |
 |---|---|
-| Unsupported answer | Require KB search first; expose sources; allow abstention |
-| Wrong tool selected | Clear tool names/descriptions; non-overlapping capabilities |
-| Infinite loop | Bounded execution (max tool calls) |
-| Prompt injection | Policy in application layer, not in retrieved data |
-| Path traversal | Fixed output directory; sanitized filenames |
-| State leakage | Per-request approval state; no cross-session leaking |
+| Unsupported answer | Require KB search first; cite sources; permit abstention |
+| Wrong tool selected | Clear, non-overlapping tool contracts and descriptions |
+| Infinite agent loop | Hard cap via `MAX_TOOL_CALLS` |
+| Prompt injection | Application-layer policy separation from retrieved context |
+| Path traversal | Fixed `reports/` output root with filename sanitization |
+| State leakage | Isolated per-request approval state |
+
+---
+
+## Project Structure
+
+```text
+evidenceops-agent/
+├── app/
+│   ├── agents/research_agent.py  # LlamaIndex FunctionAgent + governance policy
+│   ├── api/main.py               # FastAPI service
+│   ├── services/
+│   │   ├── index_service.py      # Persisted vector index loader & query engine
+│   │   └── llm.py                # Groq LLM + HuggingFace embedding config
+│   ├── tools/research_tools.py   # KB search, compare, audit, and save tools
+│   ├── cli.py                    # Interactive CLI
+│   ├── config.py                 # Central settings
+│   ├── ingest.py                 # Document ingestion pipeline
+│   ├── models.py                 # Pydantic schemas
+│   └── orchestrator.py           # Orchestration & approval gate layer
+├── data/
+│   ├── ecc_overview.md           # NCA ECC overview (10 domains)
+│   ├── ai_agent_governance.md    # AI agent safety controls
+│   ├── retrieval_evaluation.md   # Retrieval quality methodology
+│   ├── operational_procedures.md # Secure deployment procedures
+│   ├── technical_policies.md     # Cybersecurity technical policies
+│   └── evaluation_dataset.jsonl  # 25-question evaluation suite
+├── tests/test_research.py        # Unit & integration tests
+├── demo.py
+├── .env.example
+└── requirements.txt
+```
+
+---
 
 ## Technical Stack
 
-- **LLM**: Groq (`llama-3.3-70b-versatile` via OpenAI-compatible API)
-- **Embeddings**: HuggingFace (`BAAI/bge-small-en-v1.5`, local)
-- **Framework**: LlamaIndex (`FunctionAgent`)
-- **API**: FastAPI + Uvicorn
-- **Storage**: LlamaIndex SimpleVectorStore (persisted)
-- **Testing**: pytest + pytest-asyncio
+- **LLM:** Groq (`llama-3.3-70b-versatile` via OpenAI-compatible API)
+- **Embeddings:** HuggingFace (`BAAI/bge-small-en-v1.5`, local)
+- **Agent Framework:** LlamaIndex (`FunctionAgent`)
+- **API:** FastAPI + Uvicorn + Pydantic
+- **Vector Store:** LlamaIndex `SimpleVectorStore` (persisted)
+- **Testing:** `pytest` + `pytest-asyncio`
 
-## Limitations
+## Current Limitations
 
-- Single-agent architecture (no multi-agent coordination — see Advanced Extension in the guide)
-- Synchronous execution per request
-- Reports are plain Markdown (no rich formatting)
-- Knowledge base is static; re-ingestion required for new documents
+- Single-agent architecture (synchronous per-request execution)
+- Plain Markdown report output
+- Static knowledge base requiring re-ingestion after document updates
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
